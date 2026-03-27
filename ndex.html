@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title id="page-title-tag">SL Map Lab Pro | Social Master v22.5</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+    <style>
+        :root {
+            --primary: #4361ee; --success: #2ecc71; --danger: #f72585; 
+            --dark: #1a1c22; --light: #f8f9fa; --white: #ffffff; --shadow: 0 10px 30px rgba(0,0,0,0.1);
+            --share-color: #ff9f43; --comment-color: #00d2d3; --zip-color: #4834d4;
+            --show-ans: #6c5ce7;
+        }
+
+        body { font-family: 'Inter', 'Noto Sans Sinhala'; background: #eef2f7; margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; overflow-x: hidden; }
+        .header-section { width: 100%; max-width: 1100px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .app-logo { font-size: 1.4rem; font-weight: 800; color: var(--dark); letter-spacing: -1px; }
+        
+        #step-instruction { background: linear-gradient(90deg, #4361ee, #4cc9f0); color: white; padding: 15px; border-radius: 15px; margin-bottom: 20px; width: 100%; max-width: 1060px; text-align: center; font-weight: 700; box-shadow: var(--shadow); transition: 0.3s; position: relative; overflow: hidden; min-height: 25px; }
+        
+        .main-layout { display: grid; grid-template-columns: auto 380px; gap: 25px; width: 100%; max-width: 1100px; position: relative; }
+        
+        #canvas-wrapper { 
+            position: relative; 
+            width: 450px; 
+            height: 630px; 
+            background: white; 
+            border-radius: 20px; 
+            box-shadow: var(--shadow); 
+            overflow: hidden; 
+            border: 8px solid white; 
+            cursor: url('https://cdn-icons-png.flaticon.com/32/588/588395.png') 0 32, crosshair; 
+            touch-action: pan-y; 
+        }
+        
+        #mainCanvas { position: absolute; top: 0; left: 0; z-index: 10; transform-origin: 0 0; }
+        #map-img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; transform-origin: 0 0; }
+        
+        #floating-task-list {
+            position: absolute; top: 10px; right: 10px; z-index: 100;
+            background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(5px);
+            padding: 10px; border-radius: 12px; border: 1px solid rgba(0,0,0,0.1);
+            max-width: 150px; max-height: 200px; overflow-y: auto;
+            pointer-events: none; transition: 0.3s; box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        }
+        .floating-item { font-size: 11px; font-weight: 700; color: #333; margin-bottom: 4px; display: flex; align-items: center; gap: 5px; }
+        .floating-item.active { color: var(--primary); transform: scale(1.05); }
+
+        #current-task-overlay {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            z-index: 101; background: rgba(67, 97, 238, 0.9); color: white;
+            padding: 8px 20px; border-radius: 50px; font-weight: 800; font-size: 14px;
+            pointer-events: none; box-shadow: 0 5px 15px rgba(0,0,0,0.2); display: none;
+        }
+
+        /* පියවර 2: Popup බොත්තම සිතියම මැදට ස්ථාවර කිරීම */
+        #action-popup {
+            position: absolute; 
+            display: none; 
+            z-index: 200; 
+            gap: 15px;
+            background: rgba(255,255,255,0.8); 
+            padding: 10px 20px; 
+            border-radius: 50px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+            backdrop-filter: blur(5px);
+        }
+        .pop-btn { 
+            width: 50px; height: 50px; border-radius: 50%; border: 3px solid white; 
+            cursor: pointer; color: white; font-size: 22px; display: flex; 
+            align-items: center; justify-content: center; transition: 0.2s;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+        }
+        .pop-btn:hover { transform: scale(1.1); }
+        .confirm-btn { background: #2ecc71; }
+        .delete-btn { background: #f72585; }
+
+        .scroll-nav { position: fixed; right: 15px; bottom: 80px; display: flex; flex-direction: column; gap: 10px; z-index: 9999; }
+        .scroll-btn { width: 55px; height: 55px; border-radius: 50%; background: var(--dark); color: white; border: 3px solid white; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 15px rgba(0,0,0,0.3); opacity: 0.8; }
+
+        #guide-hand { 
+            position: fixed; width: 40px; height: 40px; font-size: 40px; z-index: 9999; display: none; pointer-events: none; 
+            animation: hand-tap 1.5s infinite ease-in-out; 
+            text-shadow: 0 2px 5px rgba(0,0,0,0.3); 
+            transition: all 1.2s cubic-bezier(0.34, 1.56, 0.64, 1); 
+        }
+        @keyframes hand-tap { 0%, 100% { transform: scale(1) translateY(0); } 50% { transform: scale(1.2) translateY(-10px); } }
+
+        #task-container { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 1100px; margin-bottom: 20px; gap: 10px; }
+        #task-shelf { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+        .chip { padding: 10px 18px; border-radius: 50px; background: white; font-size: 0.9rem; font-weight: 700; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 2px solid transparent; transition: all 0.2s; }
+        .chip.active { border-color: var(--primary); background: var(--primary); color: white; transform: scale(1.05); }
+        .chip.completed { background: #dcfce7; color: #166534; }
+
+        .sidebar { background: white; padding: 25px; border-radius: 25px; box-shadow: var(--shadow); height: fit-content; }
+        .score-card { background: var(--dark); color: white; padding: 20px; border-radius: 20px; text-align: center; margin-bottom: 20px; transition: 0.3s; }
+        button { border-radius: 12px; font-weight: 700; border: none; cursor: pointer; padding: 12px; width: 100%; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s; }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-main { background: var(--primary); color: white; font-size: 1.1rem; padding: 18px; }
+        
+        .nav-controls { display: flex; gap: 10px; margin-bottom: 15px; width: 100%; }
+        .nav-btn { background: #e2e8f0; color: #475569; flex: 1; padding: 10px; font-size: 0.9rem; }
+        .nav-btn:hover { background: #cbd5e1; }
+
+        .admin-section { margin-top: 10px; border: 1px solid #eee; border-radius: 12px; overflow: hidden; }
+        .admin-header { background: #f1f3f9; padding: 10px; cursor: pointer; font-weight: 800; font-size: 0.8rem; display: flex; justify-content: space-between; }
+        .admin-content { display: none; padding: 12px; background: white; }
+        .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .tool-btn { font-size: 0.7rem; background: #fff; border: 1px solid #ddd; padding: 8px; }
+        .tool-btn.active { background: var(--primary); color: white; }
+        .slider-box { background: #f8fafc; padding: 8px; border-radius: 8px; grid-column: span 2; margin-bottom: 5px; }
+        
+        @media (max-width: 900px) { 
+            .header-section { flex-direction: column; gap: 10px; text-align: center; }
+            .main-layout { grid-template-columns: 1fr; } 
+            #canvas-wrapper { width: 350px; height: 490px; margin: 0 auto; }
+            .sidebar { width: 100%; box-sizing: border-box; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="guide-hand">👆</div>
+
+    <div class="scroll-nav">
+        <button class="scroll-btn" onclick="window.scrollBy({top: -300, behavior: 'smooth'})">▲</button>
+        <button class="scroll-btn" onclick="window.scrollBy({top: 300, behavior: 'smooth'})">▼</button>
+    </div>
+
+    <div class="header-section">
+        <div class="app-logo" id="main-app-title">SL MAP LAB PRO</div>
+        <div id="page-display" style="background:white; padding:8px 20px; border-radius:50px; font-weight:800; color: var(--primary);">පිටුව: 1</div>
+    </div>
+
+    <div id="step-instruction">ආයුබෝවන්! ආරම්භ කිරීමට නමක් තෝරන්න.</div>
+    
+    <div id="task-container">
+        <div id="task-shelf"></div>
+        <button id="guide-btn" class="guide-btn-inline" style="background:#fff3cd; color:#856404; border: 2px solid #ffeeba; padding: 8px 20px; border-radius: 50px; font-weight: 700; cursor: pointer; width: auto;" onclick="startSingleGuide()">✨ පියවරෙන් පියවර මඟ පෙන්වීම (Guide)</button>
+    </div>
+
+    <div class="main-layout">
+        <div id="canvas-wrapper">
+            <div id="floating-task-list"></div>
+            <div id="current-task-overlay"></div>
+            
+            <div id="action-popup">
+                <button class="pop-btn confirm-btn" onclick="confirmAction()">✅</button>
+                <button class="pop-btn delete-btn" onclick="deleteAction()">🗑️</button>
+            </div>
+
+            <img id="map-img" src="Slide2.JPG">
+            <canvas id="mainCanvas" width="450" height="630"></canvas>
+        </div>
+
+        <div class="sidebar">
+            <div class="nav-controls">
+                <button class="nav-btn" onclick="prevPage(); scrollToCanvas()">◀ පෙර පිටුව</button>
+                <button class="nav-btn" onclick="nextPage(); scrollToCanvas()">මීළඟ පිටුව ▶</button>
+            </div>
+
+            <div class="score-card" id="main-score-card">
+                <p style="margin:0; font-size:0.8rem; opacity:0.8;">සමස්ත ලකුණු</p>
+                <h1 style="margin:5px 0 0 0; color:#4cc9f0; font-size:2.5rem;"><span id="s-val">0</span> / <span id="t-val">0</span></h1>
+            </div>
+
+            <button class="btn-main" id="check-btn" onclick="evaluateAll(); scrollToCanvas()">🔍 පරීක්ෂා කරන්න (Check)</button>
+            <button style="background: #ff9f43; color: white;" onclick="showNextError(); scrollToCanvas()">🎯 වැරදි එකින් එක බලන්න</button>
+            <button style="background: var(--show-ans); color: white;" id="ans-toggle" onclick="toggleCorrectAnswers(); scrollToCanvas()">👁️ නිවැරදි ස්ථාන පෙන්වන්න</button>
+            <button style="background: var(--share-color); color: white;" onclick="shareMap()">📲 Share Result</button>
+            
+            <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
+            <button onclick="resetStudent(); scrollToCanvas()" style="background:#fef2f2; color:#dc2626;">🗑️ සියල්ල මකන්න</button>
+            <button onclick="exportImage()" style="background:#f5f3ff; color:#7c3aed;">📸 සිතියම Save</button>
+
+            <div id="error-panel" style="margin-top: 15px; padding: 15px; border-radius: 15px; background: #fff5f5; border: 1px solid #feb2b2; display: none;"><div id="error-list"></div></div>
+            
+            <button id="admin-login-btn" style="margin-top:20px; font-size:10px; color:#cbd5e1; background:none;" onclick="adminLogin()">🔐 Admin</button>
+
+            <div id="admin-panel" style="display:none;">
+                <button style="background: #2ecc71; color:white; font-weight: 800;" onclick="saveToFirebase()">☁️ Cloud Firebase Save</button>
+                <button style="background: var(--zip-color); color:white;" onclick="exportFullZip()">📦 ZIP Backup</button>
+                <div class="admin-section">
+                    <div class="admin-header" onclick="toggleAdminSec('sec1')">📍 මෙවලම් <span>▼</span></div>
+                    <div id="sec1" class="admin-content" style="display:block;">
+                        <div class="admin-grid">
+                            <button class="tool-btn" id="point-btn" onclick="setMode('point')">📍 Point</button>
+                            <button class="tool-btn" id="path-btn" onclick="setMode('path')">🌊 Path (ගංගා)</button>
+                            <button class="tool-btn" id="draw-shape-btn" onclick="setShapeMode()">📐 Free Shape</button>
+                            <button class="tool-btn" onclick="undoPathPoint()" style="color:#e67e22">🔙 Undo Seg</button>
+                            <button class="tool-btn" onclick="finishRiverPath()" style="background:#e0f2fe;">✍️ Finish Path</button>
+                            <button class="tool-btn" onclick="saveFreeShape()" style="background:#dcfce7;">✅ Save Shape</button>
+                            <button class="tool-btn" onclick="bulkAdd()">📝 Bulk Add</button>
+                            <button class="tool-btn" onclick="undoTeacher()">↩️ Undo Item</button>
+                            <button class="tool-btn" onclick="clearTeacher()" style="color:red">🗑️ Clear All</button>
+                        </div>
+                        <div class="slider-box" style="margin-top:5px;">
+                            <label>🎨 Shape Color:</label>
+                            <input type="color" id="shape-color" value="#4361ee" style="width:100%; border:none; height:30px; cursor:pointer;">
+                        </div>
+                    </div>
+                </div>
+                <div class="admin-section">
+                    <div class="admin-header" onclick="toggleAdminSec('sec2')">⚙️ සැකසුම් <span>▼</span></div>
+                    <div id="sec2" class="admin-content">
+                        <div class="slider-box"><label>🎯 හඳුනාගැනීමේ පරාසය: <span id="rad-val">25</span></label><input type="range" min="0" max="100" value="25" oninput="updateRadius(this.value)"></div>
+                        <div class="slider-box"><label>📍 ලක්ෂ්‍යයේ ප්‍රමාණය: <span id="dot-val">6</span></label><input type="range" min="0" max="100" value="6" oninput="updateDotSize(this.value)"></div>
+                        <div class="slider-box"><label>🎯 Path Tolerance: <span id="tol-val">35</span></label><input type="range" min="0" max="100" value="35" oninput="updateTolerance(this.value)"></div>
+                        <div class="slider-box"><label>📏 Font: <span id="font-val">12</span></label><input type="range" min="0" max="100" value="12" oninput="updateFontSize(this.value)"></div>
+                        <div class="admin-grid">
+                            <button class="tool-btn" onclick="renameApp()">📛 Rename App</button>
+                            <button class="tool-btn" onclick="toggleLabels()">🏷️ Labels</button>
+                            <button class="tool-btn" onclick="toggleGhost()">👻 Ghost Mode</button>
+                            <button class="tool-btn" onclick="document.getElementById('map-up').click()">🖼️ Change Map</button>
+                            <input type="file" id="map-up" style="display:none" onchange="uploadMap(this)">
+                        </div>
+                    </div>
+                </div>
+                <div class="admin-section">
+                    <div class="admin-header" onclick="toggleAdminSec('sec3')">📄 දත්ත <span>▼</span></div>
+                    <div id="sec3" class="admin-content">
+                        <div class="admin-grid">
+                            <button class="tool-btn" onclick="addNewPage()">➕ New Page</button>
+                            <button class="tool-btn" onclick="renamePage()">📄 Rename Page</button>
+                            <button class="tool-btn" onclick="deletePage()" style="color:red">❌ Delete Page</button>
+                            <button class="tool-btn" onclick="exportJSON()">📤 Export JSON</button>
+                            <button class="tool-btn" onclick="importJSON()">📥 Import JSON</button>
+                            <button class="tool-btn" onclick="saveToLocal()" style="background:#d1ffde; grid-column: span 2;">💾 Local Permanent Save</button>
+                        </div>
+                    </div>
+                </div>
+                <button class="tool-btn" onclick="adminLogout()">🔒 Logout</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyCWv8i2yxzhYCtSaEYWbCeSVtvguJs7IAE",
+        authDomain: "asankasampath2026.firebaseapp.com",
+        projectId: "asankasampath2026",
+        storageBucket: "asankasampath2026.firebasestorage.app",
+        messagingSenderId: "490777755966",
+        appId: "1:490777755966:web:d7b506b8af321c9b17ac6f",
+        measurementId: "G-ZV8CWD7GVL",
+        databaseURL: "https://asankasampath2026-default-rtdb.asia-southeast1.firebasedatabase.app/"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    const canvas = document.getElementById('mainCanvas'); const ctx = canvas.getContext('2d'); const mapImg = document.getElementById('map-img');
+    const hand = document.getElementById('guide-hand');
+    const wrapper = document.getElementById('canvas-wrapper');
+    const guideBtn = document.getElementById('guide-btn');
+    const actionPopup = document.getElementById('action-popup');
+    
+    let appTitle = localStorage.getItem('map_lab_title') || "SL MAP LAB PRO v22.5";
+    let pages = JSON.parse(localStorage.getItem('map_lab_v22_final')) || [{ name: "පිටුව 1", teacher: [], pointRadius: 25, dotSize: 6, fontSize: 12, pathTolerance: 35, map: "Slide2.JPG", labels: true }];
+    let curP = 0, student = [], activeTask = null, isAdmin = false, mode = 'point', showAnswers = false, currentErrorPath = null;
+    let draggingObj = null, rotatingObj = null, resizingObj = null, isDrawing = false, tempStroke = [], currentRiverPoints = [], evaluated = false;
+    let errorIndex = 0;
+    let tutorialTimeout = null;
+
+    let currentShapePoints = [];
+    let isDrawingShape = false;
+    let waitingForConfirm = false;
+
+    let scale = 1, lastX = 0, lastY = 0, offsetX = 0, offsetY = 0, isPinching = false, startDist = 0;
+
+    function connectFirebase() {
+        database.ref('mapData').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                pages = data.pages;
+                appTitle = data.appTitle || "SL MAP LAB PRO";
+                init();
+            }
+        });
+    }
+
+    function saveToFirebase() {
+        database.ref('mapData').set({ pages, appTitle })
+        .then(() => alert("Cloud එකට සාර්ථකව සුරැකිණි! ✅"))
+        .catch(e => alert("දෝෂයකි: " + e.message));
+    }
+
+    function init() {
+        clearTimeout(tutorialTimeout);
+        hand.style.display = 'none';
+        actionPopup.style.display = 'none';
+        waitingForConfirm = false;
+        resetZoom(); 
+        
+        document.getElementById('main-app-title').innerText = appTitle;
+        const p = pages[curP]; mapImg.src = p.map;
+        document.getElementById('page-display').innerText = "පිටුව: " + p.name;
+        document.getElementById('rad-val').innerText = p.pointRadius; 
+        document.getElementById('dot-val').innerText = p.dotSize || 6;
+        document.getElementById('font-val').innerText = p.fontSize;
+        document.getElementById('tol-val').innerText = p.pathTolerance || 35;
+        student = []; evaluated = false; activeTask = null; errorIndex = 0; currentErrorPath = null;
+        document.getElementById('s-val').innerText = "0"; document.getElementById('t-val').innerText = p.teacher.length;
+        document.getElementById('error-panel').style.display = 'none';
+        document.getElementById('step-instruction').innerText = "ආයුබෝවන්! ආරම්භ කිරීමට නමක් තෝරන්න.";
+        document.getElementById('ans-toggle').innerText = "👁️ නිවැරදි ස්ථාන පෙන්වන්න";
+        if(guideBtn) guideBtn.disabled = false;
+        renderTasks(); redraw();
+    }
+
+    function scrollToCanvas() {
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function nextPage() { if (curP < pages.length - 1) { curP++; init(); } else { alert("ඔබ සිටින්නේ අවසාන පිටුවේය."); } }
+    function prevPage() { if (curP > 0) { curP--; init(); } else { alert("ඔබ සිටින්නේ පළමු පිටුවේය."); } }
+
+    function redraw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height); const p = pages[curP];
+        if (isAdmin || showAnswers) {
+            p.teacher.forEach(t => {
+                if(t.type === 'path') {
+                    ctx.strokeStyle = "rgba(46, 204, 113, 0.2)"; ctx.lineWidth = (p.pathTolerance || 35) * 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+                    drawPath(t.data, null, true);
+                } else if(t.type === 'point') {
+                    ctx.fillStyle = "rgba(46, 204, 113, 0.15)"; ctx.beginPath(); ctx.arc(t.x, t.y, p.pointRadius, 0, Math.PI*2); ctx.fill();
+                }
+                drawElement(t, "#2ecc71", true);
+            });
+        }
+        if (currentErrorPath) {
+            ctx.strokeStyle = "rgba(46, 204, 113, 0.4)"; ctx.lineWidth = (p.pathTolerance || 35) * 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+            drawPath(currentErrorPath.data, "rgba(46, 204, 113, 0.4)");
+        }
+        if (!showAnswers) {
+            student.forEach(s => {
+                const t = p.teacher.find(x => x.name === s.name); let color = "#4361ee";
+                if (evaluated && t) {
+                    const isCorrect = checkCorrectness(s, t, p);
+                    color = isCorrect ? "#2ecc71" : "#f72585";
+                    const tx = s.x || (s.data ? s.data[0].x : 0);
+                    const ty = s.y || (s.data ? s.data[0].y : 0);
+                    ctx.font = "bold 24px Arial"; ctx.fillStyle = color; ctx.fillText(isCorrect ? "✔" : "✘", tx, ty - 45);
+                }
+                drawElement(s, color, false);
+            });
+        }
+        if (isDrawing) drawPath(tempStroke, "#ffa500");
+        if (isAdmin && currentRiverPoints.length > 0) drawPath(currentRiverPoints, "#2ecc71");
+        
+        drawTemporaryShape();
+        updateFloatingList();
+    }
+
+    function updateFloatingList() {
+        const floatingList = document.getElementById('floating-task-list');
+        const overlay = document.getElementById('current-task-overlay');
+        const p = pages[curP];
+        if (isAdmin || evaluated || showAnswers || p.teacher.length === 0) {
+            floatingList.style.display = 'none'; overlay.style.display = 'none'; return;
+        }
+        floatingList.style.display = 'block';
+        let html = "";
+        p.teacher.forEach(t => {
+            const isDone = student.some(s => s.name === t.name);
+            if (!isDone) html += `<div class="floating-item ${activeTask === t ? 'active' : ''}">📍 ${t.name}</div>`;
+        });
+        floatingList.innerHTML = html;
+        if (activeTask) { 
+            let prefix = '📍 ';
+            if(activeTask.type === 'path') prefix = '🌊 ';
+            else if(activeTask.type === 'shape') prefix = '📐 ';
+            overlay.style.display = 'block'; 
+            overlay.innerText = prefix + activeTask.name; 
+        }
+        else { overlay.style.display = 'none'; }
+    }
+
+    function checkCorrectness(studentObj, teacherObj, page) {
+        if (!studentObj || !teacherObj) return false;
+        const tolerance = page.pathTolerance || 35;
+        if (teacherObj.type === 'point') {
+            return Math.hypot(studentObj.x - teacherObj.x, studentObj.y - teacherObj.y) <= page.pointRadius;
+        }
+        if (teacherObj.type === 'path' || teacherObj.type === 'shape') {
+            if (!studentObj.data || studentObj.data.length === 0) return false;
+            return studentObj.data.some(sp => {
+                return teacherObj.data.some(tp => Math.hypot(sp.x - tp.x, sp.y - tp.y) <= tolerance);
+            });
+        }
+        return false;
+    }
+
+    function drawElement(el, col, isTeach) {
+        const p = pages[curP]; 
+        if(el.type === 'shape') { renderShape(el, isTeach); return; }
+        const tx = el.x || (el.data ? el.data[0].x : 0); 
+        const ty = el.y || (el.data ? el.data[0].y : 0);
+        const angle = el.angle || -45; const dSize = p.dotSize || 6; const length = el.length || 40;
+        if(el.type === 'path') drawPath(el.data, col);
+        else { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, dSize, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle = "white"; ctx.lineWidth = dSize/3; ctx.stroke(); }
+        if(isTeach || (p.labels && !showAnswers)) {
+            const angleRad = angle * Math.PI / 180; const fx = tx - length * Math.cos(angleRad); const fy = ty - length * Math.sin(angleRad);
+            drawArrowLine(tx, ty, col, angle, length); ctx.font = `bold ${p.fontSize}px 'Noto Sans Sinhala'`; ctx.fillStyle = "#333";
+            ctx.textAlign = (fx < tx) ? "right" : "left"; 
+            ctx.fillText(el.name, fx + (fx < tx ? -10 : 10), fy + 5); ctx.textAlign = "start";
+        }
+    }
+
+    function renderShape(el, isTeach) {
+        if (el.type !== 'shape') return;
+        const p = pages[curP];
+        ctx.save();
+        const centerX = el.data[0].x; const centerY = el.data[0].y;
+        ctx.translate(centerX, centerY);
+        ctx.rotate((el.rotation || 0) * Math.PI / 180);
+        ctx.scale(el.scale || 1, el.scale || 1);
+        ctx.translate(-centerX, -centerY);
+        ctx.beginPath();
+        ctx.fillStyle = isTeach ? (el.color || "rgba(67, 97, 238, 0.5)") : "rgba(67, 97, 238, 0.2)";
+        el.data.forEach((pt, i) => { if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = el.color || "#4361ee"; ctx.lineWidth = 2; ctx.stroke();
+        if (el.showLabel !== false && (isTeach || p.labels)) {
+            ctx.fillStyle = "#000"; ctx.font = `bold ${p.fontSize}px 'Inter'`;
+            ctx.fillText(el.name, el.data[0].x, el.data[0].y - 10);
+        }
+        ctx.restore();
+    }
+
+    function drawTemporaryShape() {
+        if (isDrawingShape && currentShapePoints.length > 1) {
+            ctx.beginPath();
+            ctx.strokeStyle = document.getElementById('shape-color')?.value || "#4361ee";
+            ctx.lineWidth = 2;
+            currentShapePoints.forEach((pt, i) => { if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
+            ctx.stroke();
+        }
+    }
+
+    function drawArrowLine(tx, ty, col, angleDegree = -45, length = 40) {
+        const head = 10; const angleRad = angleDegree * Math.PI / 180;
+        const fx = tx - length * Math.cos(angleRad); const fy = ty - length * Math.sin(angleRad);
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); 
+        ctx.moveTo(fx, fy); ctx.lineTo(tx, ty); 
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - head * Math.cos(angleRad - 0.5), ty - head * Math.sin(angleRad - 0.5));
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - head * Math.cos(angleRad + 0.5), ty - head * Math.sin(angleRad + 0.5)); 
+        ctx.stroke();
+    }
+
+    function drawPath(pts, col, isBG = false) { 
+        if (!pts || pts.length < 2) return; 
+        if (!isBG) { ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round"; }
+        ctx.beginPath(); let first = true;
+        pts.forEach(p => { if (p.gap || first) { ctx.moveTo(p.x, p.y); first = false; } else { ctx.lineTo(p.x, p.y); } });
+        ctx.stroke(); 
+    }
+
+    wrapper.addEventListener('touchstart', e => {
+        if (e.touches.length === 2) {
+            isPinching = true;
+            startDist = Math.hypot(e.touches[0].pageX - e.touches[1].pageX, e.touches[0].pageY - e.touches[1].pageY);
+            e.preventDefault();
+        } else {
+            lastX = e.touches[0].pageX; lastY = e.touches[0].pageY;
+            handleStart(e);
+        }
+    }, {passive: false});
+
+    wrapper.addEventListener('touchmove', e => {
+        if (isPinching && e.touches.length === 2) {
+            e.preventDefault();
+            const dist = Math.hypot(e.touches[0].pageX - e.touches[1].pageX, e.touches[0].pageY - e.touches[1].pageY);
+            scale *= dist / startDist;
+            scale = Math.max(1, Math.min(scale, 4));
+            startDist = dist;
+            updateTransform();
+        } else if (!isPinching) {
+            if (isDrawing || draggingObj || resizingObj || isDrawingShape) {
+                e.preventDefault();
+                handleMove(e);
+            } else if (scale > 1) {
+                e.preventDefault();
+                offsetX += e.touches[0].pageX - lastX;
+                offsetY += e.touches[0].pageY - lastY;
+                lastX = e.touches[0].pageX; lastY = e.touches[0].pageY;
+                updateTransform();
+            }
+        }
+    }, {passive: false});
+
+    wrapper.addEventListener('touchend', e => {
+        isPinching = false;
+        handleEnd();
+    });
+
+    function updateTransform() {
+        const transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+        canvas.style.transform = transform;
+        mapImg.style.transform = transform;
+    }
+
+    function resetZoom() {
+        scale = 1; offsetX = 0; offsetY = 0;
+        updateTransform();
+    }
+
+    function getPos(e) { 
+        const rect = wrapper.getBoundingClientRect(); 
+        const clientX = e.clientX || (e.touches && e.touches[0].clientX); 
+        const clientY = e.clientY || (e.touches && e.touches[0].clientY); 
+        const x = (clientX - rect.left - offsetX) / scale * (450 / (rect.width / scale));
+        const y = (clientY - rect.top - offsetY) / scale * (630 / (rect.height / scale));
+        return { x, y };
+    }
+
+    function handleStart(e) {
+        if(showAnswers) return; 
+        const pos = getPos(e); 
+        const p = pages[curP];
+        if (isAdmin && mode === 'shape') { isDrawingShape = true; currentShapePoints = [pos]; redraw(); return; }
+        
+        // පියවර 1: සිසුවාට නිදහසේ එහා මෙහා කිරීමට targetList වෙත student එක් කිරීම
+        const targetList = isAdmin ? p.teacher : student;
+
+        const resizeHit = targetList.find(t => { 
+            const anchorX = t.x || (t.data ? t.data[0].x : 0);
+            const anchorY = t.y || (t.data ? t.data[0].y : 0);
+            const angleRad = (t.angle || -45) * Math.PI / 180; 
+            const fx = anchorX - (t.length || 40) * Math.cos(angleRad); 
+            const fy = anchorY - (t.length || 40) * Math.sin(angleRad); 
+            return Math.hypot(fx - pos.x, fy - pos.y) < 35; 
+        });
+        if (resizeHit) { resizingObj = resizeHit; redraw(); return; }
+        const hitObj = targetList.find(pt => {
+            const tx = pt.x || (pt.data ? pt.data[0].x : 0);
+            const ty = pt.y || (pt.data ? pt.data[0].y : 0);
+            return Math.hypot(tx - pos.x, ty - pos.y) < 40;
+        });
+        if (hitObj) { draggingObj = hitObj; redraw(); return; }
+        
+        // නව ලක්ෂ්‍යයක් ඇඳීම
+        if (!hitObj && !resizingObj && !evaluated && !waitingForConfirm) {
+            if (isAdmin) { 
+                if (mode === 'path') { isDrawing = true; tempStroke = [pos]; } 
+                else if (mode === 'point') { const name = prompt("නම:"); if(name) p.teacher.push({type:'point', name, x: pos.x, y: pos.y, angle: -45, length: 40}); } 
+            }
+            else if (activeTask) { 
+                if (activeTask.type === 'path' || activeTask.type === 'shape') { isDrawing = true; tempStroke = [pos]; } 
+                else { student = student.filter(s => s.name !== activeTask.name); student.push({name: activeTask.name, type: 'point', x: pos.x, y: pos.y, angle: activeTask.angle || -45, length: activeTask.length || 40}); showActionPopup(); } 
+            }
+        }
+        redraw();
+    }
+
+    function handleMove(e) {
+        const pos = getPos(e); 
+        if (isAdmin && mode === 'shape' && isDrawingShape) { currentShapePoints.push(pos); redraw(); return; }
+        if (resizingObj) { 
+            const anchorX = resizingObj.x || (resizingObj.data ? resizingObj.data[0].x : 0); 
+            const anchorY = resizingObj.y || (resizingObj.data ? resizingObj.data[0].y : 0);
+            const dx = anchorX - pos.x; const dy = anchorY - pos.y; 
+            resizingObj.length = Math.hypot(dx, dy); resizingObj.angle = Math.atan2(dy, dx) * (180 / Math.PI); 
+            redraw();
+        } 
+        else if (draggingObj) { 
+            if(draggingObj.type === 'path' || draggingObj.type === 'shape') { 
+                const dx = pos.x - draggingObj.data[0].x; const dy = pos.y - draggingObj.data[0].y; 
+                draggingObj.data.forEach(p => { p.x += dx; p.y += dy; }); 
+            } else { draggingObj.x = pos.x; draggingObj.y = pos.y; }
+            redraw();
+        } 
+        else if (isDrawing) { tempStroke.push(pos); redraw(); }
+    }
+
+    function handleEnd() {
+        if (isAdmin && mode === 'shape') { isDrawingShape = false; redraw(); }
+        if (isDrawing) { 
+            if (isAdmin && mode === 'path') { if (currentRiverPoints.length > 0) tempStroke[0].gap = true; currentRiverPoints = currentRiverPoints.concat(tempStroke); } 
+            else if (activeTask && (activeTask.type === 'path' || activeTask.type === 'shape')) { 
+                student = student.filter(s => s.name !== activeTask.name); 
+                student.push({name: activeTask.name, type: activeTask.type, data: [...tempStroke]}); 
+                showActionPopup();
+            } 
+        }
+        draggingObj = null; rotatingObj = null; resizingObj = null; isDrawing = false; tempStroke = []; redraw();
+    }
+
+    // පියවර 2: Popup පෙන්වන ආකාරය වෙනස් කිරීම
+    function showActionPopup() {
+        waitingForConfirm = true; 
+        actionPopup.style.display = 'flex';
+        document.getElementById('step-instruction').innerText = "ස්ථානය නිවැරදි නම් සිතියම මැද ඇති Confirm (✅) බොත්තම ඔබන්න. නැතිනම් ඕනෑම තැනකට ඇදගෙන යන්න.";
+    }
+
+    function confirmAction() { waitingForConfirm = false; actionPopup.style.display = 'none'; resetZoom(); autoNext(); redraw(); }
+
+    function deleteAction() {
+        waitingForConfirm = false; actionPopup.style.display = 'none';
+        if (activeTask) student = student.filter(s => s.name !== activeTask.name);
+        updateSteps(); redraw();
+    }
+
+    canvas.addEventListener('mousedown', handleStart); window.addEventListener('mousemove', handleMove); window.addEventListener('mouseup', handleEnd);
+
+    function setShapeMode() { mode = 'shape'; document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active')); const btn = document.getElementById('draw-shape-btn'); if(btn) btn.classList.add('active'); currentRiverPoints = []; }
+
+    function saveFreeShape() {
+        if (currentShapePoints.length < 3) { alert("කරුණාකර සිතියම මත හැඩයක් අඳින්න."); return; }
+        const name = prompt("හැඩතලයේ නම:"); if (!name) return;
+        pages[curP].teacher.push({ id: "shape_" + Date.now(), name: name, type: 'shape', data: [...currentShapePoints], color: document.getElementById('shape-color')?.value || "#4361ee", opacity: 0.5, rotation: 0, scale: 1, showLabel: true });
+        currentShapePoints = []; renderTasks(); redraw();
+    }
+
+    function evaluateAll() {
+        if(waitingForConfirm) return; evaluated = true; currentErrorPath = null; let score = 0; const errList = document.getElementById('error-list'); errList.innerHTML = ""; const p = pages[curP];
+        p.teacher.forEach(t => {
+            const s = student.find(x => x.name === t.name);
+            if (checkCorrectness(s, t, p)) score++; 
+            else { const div = document.createElement('div'); div.style.color="#b91c1c"; div.innerText = "❌ " + t.name; errList.appendChild(div); }
+        });
+        document.getElementById('s-val').innerText = score; document.getElementById('t-val').innerText = p.teacher.length;
+        document.getElementById('error-panel').style.display = score < p.teacher.length ? 'block' : 'none'; redraw();
+    }
+
+    function showNextError() {
+        if (!evaluated) { alert("කරුණාකර ප්‍රථමයෙන් 'Check' බොත්තම ඔබන්න."); return; }
+        const p = pages[curP];
+        const wrongAnswers = p.teacher.filter(t => !checkCorrectness(student.find(x => x.name === t.name), t, p));
+        if (wrongAnswers.length === 0) return;
+        if (errorIndex >= wrongAnswers.length) errorIndex = 0;
+        const currentError = wrongAnswers[errorIndex];
+        if (currentError.type === 'path' || currentError.type === 'shape') currentErrorPath = currentError; else currentErrorPath = null;
+        animateCorrectionArrow(student.find(s => s.name === currentError.name), currentError);
+        errorIndex++;
+    }
+
+    function animateCorrectionArrow(studentObj, teacherObj) {
+        const startX = studentObj ? (studentObj.x || studentObj.data[0].x) : 0;
+        const startY = studentObj ? (studentObj.y || studentObj.data[0].y) : 0;
+        const endX = teacherObj.x || (teacherObj.data ? teacherObj.data[0].x : 0);
+        const endY = teacherObj.y || (teacherObj.data ? teacherObj.data[0].y : 0);
+        let progress = 0; const startTime = Date.now();
+        function animate() {
+            const elapsed = Date.now() - startTime; progress = Math.min(elapsed / 1000, 1);
+            redraw();
+            const currentX = startX + (endX - startX) * progress; const currentY = startY + (endY - startY) * progress;
+            ctx.setLineDash([5, 5]); ctx.strokeStyle = "#4361ee"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(startX, startY); ctx.lineTo(currentX, currentY); ctx.stroke(); ctx.setLineDash([]);
+            if (progress < 1) requestAnimationFrame(animate);
+        }
+        requestAnimationFrame(animate);
+    }
+
+    function finishRiverPath() { 
+        if(currentRiverPoints.length < 2) return;
+        const name = prompt("නම:"); 
+        if(name) { pages[curP].teacher.push({ type: 'path', name, data: [...currentRiverPoints], angle: -45, length: 40 }); currentRiverPoints = []; renderTasks(); redraw(); }
+    }
+
+    function renderTasks() {
+        const shelf = document.getElementById('task-shelf'); shelf.innerHTML = "";
+        pages[curP].teacher.forEach(t => {
+            const done = student.some(s => s.name === t.name); const chip = document.createElement('div'); 
+            chip.className = `chip ${activeTask === t ? 'active' : ''} ${done ? 'completed' : ''}`; chip.innerText = (done ? "✓ " : "") + t.name;
+            chip.onclick = () => { if(!isAdmin && !evaluated && !waitingForConfirm) { activeTask = t; if(guideBtn) guideBtn.disabled = true; renderTasks(); updateSteps(); scrollToCanvas(); } };
+            shelf.appendChild(chip);
+        });
+    }
+
+    function updateSteps() { 
+        if(!evaluated) document.getElementById('step-instruction').innerText = activeTask ? `${activeTask.name} ලකුණු කරන්න.` : "පියවර 1: පහතින් නමක් තෝරන්න."; 
+    }
+    
+    function autoNext() { const p = pages[curP]; activeTask = p.teacher.find(t => !student.some(s => s.name === t.name)) || null; renderTasks(); updateSteps(); }
+    function resetStudent() { student = []; evaluated = false; showAnswers = false; errorIndex = 0; currentErrorPath = null; init(); }
+    function toggleCorrectAnswers() { showAnswers = !showAnswers; document.getElementById('ans-toggle').innerText = showAnswers ? "🔙 ආපසු හැරෙන්න" : "👁️ නිවැරදි ස්ථාන පෙන්වන්න"; redraw(); }
+    function adminLogin() { if(prompt("Pass:") === "4112") { isAdmin = true; document.getElementById('admin-panel').style.display='block'; redraw(); } }
+    function adminLogout() { isAdmin = false; document.getElementById('admin-panel').style.display='none'; redraw(); }
+    function setMode(m) { mode = m; document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active')); if(document.getElementById(m+'-btn')) document.getElementById(m+'-btn').classList.add('active'); redraw(); }
+    function bulkAdd() { const n = prompt("නම්:"); if(n) n.split(',').forEach(x => pages[curP].teacher.push({type:'point', name:x.trim(), x:50, y:50, angle:-45, length: 40})); renderTasks(); redraw(); }
+    function saveToLocal() { localStorage.setItem('map_lab_v22_final', JSON.stringify(pages)); alert("සුරැකිණි!"); }
+    function toggleAdminSec(id) { const el = document.getElementById(id); el.style.display = el.style.display === "block" ? "none" : "block"; }
+    function updateRadius(v) { pages[curP].pointRadius = parseInt(v); document.getElementById('rad-val').innerText = v; redraw(); }
+    function updateDotSize(v) { pages[curP].dotSize = parseInt(v); document.getElementById('dot-val').innerText = v; redraw(); }
+    function updateFontSize(v) { pages[curP].fontSize = parseInt(v); document.getElementById('font-val').innerText = v; redraw(); }
+    function updateTolerance(v) { pages[curP].pathTolerance = parseInt(v); document.getElementById('tol-val').innerText = v; redraw(); }
+    function exportImage() { html2canvas(document.getElementById('canvas-wrapper')).then(cvs => { const a = document.createElement('a'); a.href = cvs.toDataURL(); a.download = 'map.png'; a.click(); }); }
+    async function shareMap() { const score = document.getElementById('s-val').innerText; const total = document.getElementById('t-val').innerText; const cvs = await html2canvas(document.getElementById('canvas-wrapper')); cvs.toBlob(async (blob) => { const file = new File([blob], "result.png", { type: "image/png" }); if (navigator.share) await navigator.share({ title: appTitle, text: `Score: ${score}/${total}`, files: [file] }); }); }
+    async function exportFullZip() { const zip = new JSZip(); zip.file("data.json", JSON.stringify(pages)); zip.generateAsync({type:"blob"}).then(c => { const a = document.createElement('a'); a.href = URL.createObjectURL(c); a.download = "Backup.zip"; a.click(); }); }
+    function addNewPage() { pages.push({name: "නව පිටුව", teacher: [], pointRadius: 25, dotSize: 6, fontSize: 12, pathTolerance: 35, map: "Slide2.JPG", labels: true}); curP = pages.length-1; init(); }
+    function renamePage() { pages[curP].name = prompt("නම:", pages[curP].name); init(); }
+    function deletePage() { if(pages.length > 1) { pages.splice(curP, 1); curP = 0; init(); }}
+    function exportJSON() { const blob = new Blob([JSON.stringify(pages)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'data.json'; a.click(); }
+    function importJSON() { const i = document.createElement('input'); i.type = 'file'; i.onchange = e => { const r = new FileReader(); r.onload = ev => { pages = JSON.parse(ev.target.result); init(); }; r.readAsText(e.target.files[0]); }; i.click(); }
+    function undoTeacher() { pages[curP].teacher.pop(); renderTasks(); redraw(); }
+    function clearTeacher() { if(confirm("සියල්ල මකන්නද?")) { pages[curP].teacher = []; renderTasks(); redraw(); }}
+    function undoPathPoint() { if(currentRiverPoints.length > 0) { let lastGapIndex = -1; for(let i = currentRiverPoints.length - 1; i >= 0; i--) { if(currentRiverPoints[i].gap) { lastGapIndex = i; break; } } if(lastGapIndex === -1) currentRiverPoints = []; else currentRiverPoints.splice(lastGapIndex); redraw(); } }
+    function toggleLabels() { pages[curP].labels = !pages[curP].labels; redraw(); }
+    function toggleGhost() { mapImg.style.opacity = mapImg.style.opacity == "0.3" ? "1" : "0.3"; }
+    function renameApp() { appTitle = prompt("නම:", appTitle); init(); localStorage.setItem('map_lab_title', appTitle); }
+    function uploadMap(el) { if(el.files[0]) { const r = new FileReader(); r.onload = e => { pages[curP].map = e.target.result; init(); }; r.readAsDataURL(el.files[0]); }}
+
+    function startSingleGuide() {
+        if (!pages[curP]?.teacher?.length) return; if(guideBtn) guideBtn.disabled = true; resetStudent();
+        const first = pages[curP].teacher[0]; const shelf = document.getElementById('task-shelf');
+        moveHandTo(shelf.querySelector('.chip'), () => {
+            activeTask = first; renderTasks();
+            const rect = canvas.getBoundingClientRect();
+            const tx = rect.left + (first.x || first.data[0].x) * (rect.width / 450);
+            const ty = rect.top + (first.y || first.data[0].y) * (rect.height / 630) + window.pageYOffset;
+            moveHandToCoords(tx, ty, () => {
+                if(first.type === 'path' || first.type === 'shape') student.push({name: first.name, type: first.type, data: first.data});
+                else student.push({name: first.name, type:'point', x: first.x, y: first.y});
+                redraw(); evaluateAll();
+                setTimeout(() => { hand.style.display = 'none'; resetStudent(); }, 3000);
+            });
+        });
+    }
+
+    function moveHandTo(el, cb) { if(!el) return; const r = el.getBoundingClientRect(); hand.style.display = 'block'; hand.style.left = (r.left + r.width/2 - 20) + 'px'; hand.style.top = (r.top + r.height/2 - 20 + window.pageYOffset) + 'px'; setTimeout(cb, 2000); }
+    function moveHandToCoords(x, y, cb) { hand.style.display = 'block'; hand.style.left = (x - 20) + 'px'; hand.style.top = (y - 20) + 'px'; setTimeout(cb, 2000); }
+
+    connectFirebase();
+</script>
+</body>
+</html>
